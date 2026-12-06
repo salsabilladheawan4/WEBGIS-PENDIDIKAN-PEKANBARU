@@ -268,7 +268,7 @@ h1, h2, h3, .panel-title, .popup-title, .legend-header {
 
 .sidebar-tabs {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   padding: 8px 10px 0;
   gap: 6px;
   border-bottom: 1px solid var(--border);
@@ -1127,37 +1127,50 @@ h1, h2, h3, .panel-title, .popup-title, .legend-header {
   flex-shrink: 0;
 }
 
-/* Popup OpenLayers dengan Animasi */
+/* Popup OpenLayers Kartu Interaktif Modern */
 .ol-popup {
-  position: absolute;
+  position: relative;
   background-color: #ffffff;
   box-shadow: var(--shadow-lg);
   padding: 14px 15px;
-  border-radius: 14px;
+  border-radius: 16px;
   border: 1px solid var(--border);
-  bottom: 16px;
-  left: -50px;
-  min-width: 280px;
-  max-width: 345px;
-  max-height: 375px;
+  width: 340px;
+  max-width: calc(100vw - 32px);
+  max-height: min(460px, 70vh);
   overflow-y: auto;
   z-index: 25;
   animation: popupPop 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+.ol-popup::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -9px;
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  border-left: 9px solid transparent;
+  border-right: 9px solid transparent;
+  border-top: 9px solid #ffffff;
+  filter: drop-shadow(0 2px 2px rgba(15, 23, 42, 0.1));
+}
+
 .ol-popup-closer {
   position: absolute;
-  top: 8px;
-  right: 9px;
+  top: 10px;
+  right: 10px;
   border: none;
   background: #f1f5f9;
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
-  font-size: 1.05rem;
+  font-size: 1.1rem;
   color: var(--text-muted);
   cursor: pointer;
   line-height: 1;
+  z-index: 2;
   transition: background-color 0.15s ease, color 0.15s ease;
 }
 
@@ -1166,38 +1179,183 @@ h1, h2, h3, .panel-title, .popup-title, .legend-header {
   color: var(--text);
 }
 
-.popup-title {
-  font-size: 0.92rem;
-  font-weight: 700;
-  margin-bottom: 3px;
+.popup-header {
+  margin-bottom: 10px;
   padding-right: 28px;
+}
+
+.popup-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 6px;
+}
+
+.popup-tag-code {
+  background: var(--primary);
+  color: #ffffff;
+  font-size: 0.69rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+}
+
+.popup-tag-type {
+  background: var(--primary-soft);
+  color: var(--primary);
+  border: 1px solid var(--color-navy-border);
+  font-size: 0.69rem;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 6px;
+}
+
+.popup-title {
+  font-size: 0.95rem;
+  font-weight: 700;
+  line-height: 1.25;
   color: var(--primary-dark);
 }
 
-.popup-subtitle {
-  font-size: 0.74rem;
-  color: var(--text-muted);
+/* Galeri Foto di Atas Kartu Popup */
+.popup-gallery {
   margin-bottom: 10px;
+}
+
+.popup-hero-wrap {
+  position: relative;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: #f1f5f9;
+}
+
+.popup-hero-img {
+  width: 100%;
+  height: 138px;
+  object-fit: cover;
+  display: block;
+  cursor: zoom-in;
+  transition: transform 0.25s ease;
+}
+
+.popup-hero-img:hover {
+  transform: scale(1.03);
+}
+
+.popup-photo-counter {
+  position: absolute;
+  right: 7px;
+  bottom: 7px;
+  background: rgba(15, 23, 42, 0.78);
+  color: #ffffff;
+  font-size: 0.68rem;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 999px;
+  pointer-events: none;
+}
+
+.popup-thumbs {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+  overflow-x: auto;
+}
+
+.popup-thumb {
+  width: 48px;
+  height: 36px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 2px solid transparent;
+  opacity: 0.68;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: opacity 0.15s ease, border-color 0.15s ease;
+}
+
+.popup-thumb:hover,
+.popup-thumb.active {
+  opacity: 1;
+  border-color: var(--primary);
+}
+
+/* Grid Metrik 2 Kolom */
+.popup-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 7px;
+  margin-bottom: 10px;
+}
+
+.popup-metric-item {
+  background: var(--bg-alt);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.popup-metric-label {
+  font-size: 0.67rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.popup-metric-val {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  line-height: 1.25;
+}
+
+.popup-actions {
+  margin-top: 8px;
+  margin-bottom: 8px;
+}
+
+.popup-tech-details {
+  margin-top: 8px;
+  border-top: 1px solid var(--border);
+  padding-top: 7px;
+}
+
+.popup-tech-details summary {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--primary);
+  cursor: pointer;
+  user-select: none;
+  margin-bottom: 5px;
 }
 
 .popup-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.76rem;
+  font-size: 0.74rem;
 }
 
 .popup-table th {
   text-align: left;
   color: var(--text-muted);
   font-weight: 600;
-  padding: 4px 8px 4px 0;
+  padding: 3px 8px 3px 0;
   vertical-align: top;
-  width: 43%;
+  width: 42%;
 }
 
 .popup-table td {
   color: var(--text);
-  padding: 4px 0;
+  padding: 3px 0;
   word-break: break-word;
 }
 
@@ -1205,24 +1363,163 @@ h1, h2, h3, .panel-title, .popup-title, .legend-header {
   border-top: 1px solid #f1f5f9;
 }
 
-.popup-photos {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 6px;
+/* Lightbox Pratinjau Foto */
+.photo-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  background: rgba(15, 23, 42, 0.78);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.photo-lightbox-card {
+  position: relative;
+  background: #ffffff;
+  border-radius: 14px;
+  padding: 12px;
+  max-width: 720px;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: var(--shadow-lg);
+  animation: popupPop 0.2s ease;
+}
+
+.photo-lightbox-img {
+  max-width: 100%;
+  max-height: 76vh;
+  object-fit: contain;
+  border-radius: 10px;
+}
+
+.photo-lightbox-caption {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--text);
+  text-align: center;
+}
+
+.photo-lightbox-close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(15, 23, 42, 0.75);
+  color: #ffffff;
+  font-size: 1.25rem;
+  cursor: pointer;
+  line-height: 1;
+}
+
+/* Rincian Kondisi Jalan & Titik di Dalam Zona (Sidebar & Popup) */
+.popup-zone-details {
   margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--border);
 }
 
-.popup-photos img {
-  width: 100%;
-  height: 82px;
-  object-fit: cover;
-  border-radius: 8px;
+.popup-section-heading {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--primary);
+  margin-bottom: 6px;
+}
+
+.zone-road-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 7px;
+  margin-bottom: 5px;
+}
+
+.road-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.71rem;
+  font-weight: 600;
+  background: #f8fafc;
   border: 1px solid var(--border);
-  transition: transform 0.2s ease;
+  color: var(--text);
 }
 
-.popup-photos img:hover {
-  transform: scale(1.03);
+.zone-ped-info {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+
+.zone-points-toggle {
+  width: 100%;
+  margin-top: 4px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg-alt);
+  color: var(--primary);
+  font-size: 0.73rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+
+.zone-points-toggle:hover {
+  background: var(--primary-soft);
+}
+
+.zone-points-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+  max-height: 165px;
+  overflow-y: auto;
+}
+
+.zone-point-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 7px;
+  border-radius: 6px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  font-size: 0.72rem;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.zone-point-item:hover {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+}
+
+.zone-point-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  font-weight: 500;
+}
+
+.zone-point-road {
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  flex-shrink: 0;
 }
 
 /* Responsif untuk Layar Kecil (HP) */

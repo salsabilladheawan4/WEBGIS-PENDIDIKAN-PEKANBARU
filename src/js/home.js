@@ -21,7 +21,7 @@ const DEFAULT_STATS = {
   points: 30,
   routes: 5,
   zones: 5,
-  layers: 5,
+  layers: 4,
 };
 
 /**
@@ -73,22 +73,21 @@ async function loadHomeStats() {
   const zonesEl = document.getElementById('stat-zones');
   const layersEl = document.getElementById('stat-layers');
 
-  const [pointsCount, routesCount, zonesCount, analysisCount, bufferCount] = await Promise.all([
+  const [pointsCount, routesCount, zonesCount, analysisCount] = await Promise.all([
     fetchFeatureCount('./data/01_data_point.json'),
     fetchFeatureCount('./data/02_data_polyline.json'),
     fetchFeatureCount('./data/03_data_polygon.json'),
     fetchFeatureCount('./data/04_data_hasil_analisis.json'),
-    fetchFeatureCount('./data/05_buffer_sekolah.json'),
   ]);
 
-  const availableCount = [pointsCount, routesCount, zonesCount, analysisCount, bufferCount].filter(
+  const availableCount = [pointsCount, routesCount, zonesCount, analysisCount].filter(
     (n) => n !== null
   ).length;
 
   animateCountUp(pointsEl, pointsCount ?? DEFAULT_STATS.points, 750);
   animateCountUp(routesEl, routesCount ?? DEFAULT_STATS.routes, 550);
   animateCountUp(zonesEl, zonesCount ?? DEFAULT_STATS.zones, 600);
-  animateCountUp(layersEl, availableCount === 5 ? 5 : DEFAULT_STATS.layers, 650);
+  animateCountUp(layersEl, availableCount > 0 ? availableCount : DEFAULT_STATS.layers, 650);
 }
 
 /**

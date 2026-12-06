@@ -1,157 +1,98 @@
 /**
  * Modul analisis spasial menggunakan Turf.js (src/js/analysis.js)
  * Mencakup:
- * 1) Buffer interaktif (radius 500-2000 m) saat titik fasilitas diklik
- * 2) Spatial query daftar fasilitas pendidikan di dalam radius beserta jaraknya
- * 3) Ringkasan skor tiap zona & identifikasi zona prioritas (skor terendah)
+ * 1) Spatial Join (booleanPointInPolygon) untuk merinci titik & kondisi jalan di tiap zona
+ * 2) Ringkasan skor weighted scoring tiap zona & identifikasi zona prioritas (skor terendah)
  */
 import * as turf from '@turf/turf';
 import GeoJSON from 'ol/format/GeoJSON';
-import Feature from 'ol/Feature';
-import Point from 'ol/geom/Point';
 import { toLonLat } from 'ol/proj';
 
 const geoJsonFormat = new GeoJSON();
 
 /**
- * Menjalankan analisis buffer Turf.js dan spatial query terhadap seluruh titik fasilitas.
+ * Menghitung rincian titik dan kondisi jalan di dalam setiap poligon zona
+ * menggunakan Turf.js (booleanPointInPolygon), lalu menyimpannya pada atribut _zoneDetails.
  */
-export function runBufferAndQuery(selectedFeature, allPointFeatures, radiusMeters, bufferSource) {
-  const geom = selectedFeature.getGeometry();
-  if (!geom || geom.getType() !== 'Point') return null;
+export function computeZoneDetails(zoneFeatures, allPointFeatures) {
+  if (!zoneFeatures || !allPointFeatures) return;
 
-  const coord3857 = geom.getCoordinates();
-  const [lon, lat] = toLonLat(coord3857);
+  zoneFeatures.forEach((zoneFeature) => {
+    const geom = zoneFeature.getGeometry();
+    if (!geom) return;
 
-  // Buat titik pusat & poligon buffer dengan Turf.js (satuan kilometer)
-  const centerPoint = turf.point([lon, lat]);
-  const bufferPolygon = turf.buffer(centerPoint, radiusMeters / 1000, {
-    units: 'kilometers',
-  });
+    const polyGeoJson = geoJsonFormat.writeFeatureObject(zoneFeature, {
+      dataProjection: 'EPSG:4326',
+      featureProjection: 'EPSG:3857',
+    });
 
-  // Konversi poligon buffer ke OpenLayers Feature (EPSG:3857)
-  const olBufferFeature = geoJsonFormat.readFeature(bufferPolygon, {
-    dataProjection: 'EPSG:4326',
-    featureProjection: 'EPSG:3857',
-  });
-  olBufferFeature.set('_isInteractiveBuffer', true);
+    const roadCounts = {
+      'Aspal Baik': 0,
+      'Aspal Sedang': 0,
+      'Aspal Berlubang': 0,
+    };
+    const pedCounts = {
+      'Ada Trotoar': 0,
+      'Tidak Ada': 0,
+    };
+    const transCounts = {};
+    const pointsInside = [];
 
-  // Fitur sorot pada titik pusat terpilih
-  const highlightPoint = new Feature({
-    geometry: new Point(coord3857),
-  });
-  highlightPoint.set('_isInteractiveBuffer', true);
+    allPointFeatures.forEach((ptFeature) => {
+      const ptGeom = ptFeature.getGeometry();
+      if (!ptGeom || ptGeom.getType() !== 'Point') return;
 
-  bufferSource.clear();
-  bufferSource.addFeatures([olBufferFeature, highlightPoint]);
+      const [lon, lat] = toLonLat(ptGeom.getCoordinates());
+      const pt = turf.point([lon, lat]);
 
-  // Spatial query: cari seluruh fasilitas di dalam poligon buffer beserta jaraknya
-  const selectedKode = selectedFeature.get('Kode');
-  const insideFacilities = [];
+      if (turf.booleanPointInPolygon(pt, polyGeoJson)) {
+        const kond = ptFeature.get('Kond_Jalan') || '-';
+        const ped = ptFeature.get('Pedestrian') || '-';
+        const trans = ptFeature.get('Trans_Utama') || '-';
 
-  allPointFeatures.forEach((f) => {
-    const fGeom = f.getGeometry();
-    if (!fGeom || fGeom.getType() !== 'Point') return;
+        if (Object.hasOwn(roadCounts, kond)) roadCounts[kond] += 1;
+        if (Object.hasOwn(pedCounts, ped)) pedCounts[ped] += 1;
+        transCounts[trans] = (transCounts[trans] || 0) + 1;
 
-    const [fLon, fLat] = toLonLat(fGeom.getCoordinates());
-    const targetPt = turf.point([fLon, fLat]);
-
-    const isInside = turf.booleanPointInPolygon(targetPt, bufferPolygon);
-    const distMeters = turf.distance(centerPoint, targetPt, { units: 'meters' });
-
-    if (isInside || distMeters <= radiusMeters) {
-      insideFacilities.push({
-        kode: f.get('Kode') || '-',
-        nama: f.get('Nama') || '-',
-        jenis: f.get('Jenis') || '-',
-        kelas: f.get('Kelas_Akses') || '-',
-        distanceMeters: Math.round(distMeters),
-        isOrigin: f.get('Kode') === selectedKode,
-        feature: f,
-      });
-    }
-  });
-
-  // Urutkan dari jarak terdekat ke terjauh
-  insideFacilities.sort((a, b) => a.distanceMeters - b.distanceMeters);
-
-  return {
-    origin: {
-      kode: selectedKode || '-',
-      nama: selectedFeature.get('Nama') || '-',
-      jenis: selectedFeature.get('Jenis') || '-',
-    },
-    radiusMeters,
-    insideFacilities,
-    bufferExtent: olBufferFeature.getGeometry().getExtent(),
-  };
-}
-
-/**
- * Merender hasil spatial query ke panel analisis di sidebar.
- */
-export function renderBufferQueryResult(result, onSelectFacility) {
-  const container = document.getElementById('buffer-result');
-  if (!result) {
-    container.innerHTML =
-      '<p class="empty-state">Belum ada sekolah yang dipilih. Aktifkan mode buffer lalu klik titik pada peta.</p>';
-    return;
-  }
-
-  const otherCount = result.insideFacilities.filter((item) => !item.isOrigin).length;
-
-  const wrapper = document.createElement('div');
-
-  const summary = document.createElement('div');
-  summary.className = 'query-summary';
-  summary.innerHTML = `
-    <strong>Pusat:</strong> ${escapeHtml(result.origin.nama)} (${escapeHtml(result.origin.kode)})<br/>
-    <strong>Radius:</strong> ${result.radiusMeters} meter<br/>
-    <strong>Ditemukan:</strong> ${result.insideFacilities.length} titik dalam radius
-    (${otherCount} fasilitas lain selain titik pusat)
-  `;
-  wrapper.appendChild(summary);
-
-  const list = document.createElement('ul');
-  list.className = 'query-list';
-
-  result.insideFacilities.forEach((item) => {
-    const li = document.createElement('li');
-    li.className = 'query-item';
-    li.style.cursor = 'pointer';
-    li.title = 'Klik untuk memusatkan peta ke fasilitas ini';
-
-    const left = document.createElement('div');
-    left.innerHTML = `
-      <div class="query-item-name">${escapeHtml(item.kode)} — ${escapeHtml(item.nama)}</div>
-      <div class="query-item-sub">${escapeHtml(item.jenis)} · Akses ${escapeHtml(item.kelas)}</div>
-    `;
-
-    const pill = document.createElement('span');
-    pill.className = 'distance-pill';
-    pill.textContent = item.isOrigin ? 'Pusat (0 m)' : `${item.distanceMeters} m`;
-
-    li.appendChild(left);
-    li.appendChild(pill);
-    li.addEventListener('click', () => {
-      if (typeof onSelectFacility === 'function') {
-        onSelectFacility(item.feature);
+        pointsInside.push({
+          kode: ptFeature.get('Kode') || '-',
+          nama: ptFeature.get('Nama') || '-',
+          jenis: ptFeature.get('Jenis') || '-',
+          kondJalan: kond,
+          pedestrian: ped,
+          transUtama: trans,
+          skorAkses: ptFeature.get('Skor_Akses') ?? '-',
+          kelasAkses: ptFeature.get('Kelas_Akses') || '-',
+          feature: ptFeature,
+        });
       }
     });
 
-    list.appendChild(li);
-  });
+    pointsInside.sort((a, b) => a.kode.localeCompare(b.kode, 'id'));
 
-  wrapper.appendChild(list);
-  container.innerHTML = '';
-  container.appendChild(wrapper);
+    const scores = pointsInside
+      .map((p) => Number(p.skorAkses))
+      .filter((n) => !Number.isNaN(n));
+    const avgPointScore =
+      scores.length > 0
+        ? (scores.reduce((acc, n) => acc + n, 0) / scores.length).toFixed(2)
+        : '-';
+
+    zoneFeature.set('_zoneDetails', {
+      pointsInside,
+      roadCounts,
+      pedCounts,
+      transCounts,
+      avgPointScore,
+    });
+  });
 }
 
 /**
  * Merender panel ringkasan skor tiap zona dan daftar zona prioritas (skor terendah)
- * dari data 04_data_hasil_analisis.json.
+ * beserta rincian titik dan kondisi jalannya.
  */
-export function renderZoneSummaryPanel(analysisFeatures, onZoomToZone) {
+export function renderZoneSummaryPanel(analysisFeatures, onZoomToZone, onSelectPoint) {
   const priorityContainer = document.getElementById('priority-zones-list');
   const allZonesContainer = document.getElementById('all-zones-list');
 
@@ -184,9 +125,8 @@ export function renderZoneSummaryPanel(analysisFeatures, onZoomToZone) {
     const sJalan = feature.get('S_Jalan') ?? '-';
     const sPed = feature.get('S_Ped') ?? '-';
     const sTrans = feature.get('S_Trans') ?? '-';
-    const kondJalan = feature.get('Kond_Jalan') || '-';
-    const ped = feature.get('Pedestrian') || '-';
     const jmlTitik = feature.get('Jml_Titik') ?? '-';
+    const details = feature.get('_zoneDetails');
 
     const badgeClass =
       kelas === 'Tinggi'
@@ -199,9 +139,22 @@ export function renderZoneSummaryPanel(analysisFeatures, onZoomToZone) {
       kelas === 'Tinggi' ? '#16a34a' : kelas === 'Sedang' ? '#eab308' : '#dc2626';
     const pct = Math.max(8, Math.min(100, Math.round(((Number(skor) || 0) / 3) * 100)));
 
+    const roadSummaryHtml = details
+      ? `
+        <div class="zone-road-pills">
+          <span class="road-pill road-baik"><i class="color-dot" style="background:#16a34a"></i>Baik: ${details.roadCounts['Aspal Baik']}</span>
+          <span class="road-pill road-sedang"><i class="color-dot" style="background:#eab308"></i>Sedang: ${details.roadCounts['Aspal Sedang']}</span>
+          <span class="road-pill road-buruk"><i class="color-dot" style="background:#dc2626"></i>Berlubang: ${details.roadCounts['Aspal Berlubang']}</span>
+        </div>
+        <div class="zone-ped-info">
+          Trotoar: <strong>${details.pedCounts['Ada Trotoar']} ada</strong> · <strong>${details.pedCounts['Tidak Ada']} tidak ada</strong> · Rata-rata skor titik: <strong>${details.avgPointScore}</strong>
+        </div>
+      `
+      : '';
+
     const card = document.createElement('div');
     card.className = `zone-card${isPriority ? ' priority' : ''}`;
-    card.title = 'Klik untuk zoom ke zona ini';
+    card.title = 'Klik kartu untuk zoom ke zona ini';
     card.innerHTML = `
       <div class="zone-card-top">
         <span class="zone-card-title">${escapeHtml(kode)} · Skor ${escapeHtml(String(skor))} / 3.0</span>
@@ -213,10 +166,57 @@ export function renderZoneSummaryPanel(analysisFeatures, onZoomToZone) {
       <div class="zone-card-meta">
         <strong>${escapeHtml(nama)}</strong> (${escapeHtml(jenisZona)})<br/>
         Sub-skor — Jarak: ${escapeHtml(String(sJarak))}, Jalan: ${escapeHtml(String(sJalan))},
-        Pedestrian: ${escapeHtml(String(sPed))}, Trans: ${escapeHtml(String(sTrans))}<br/>
-        Kondisi: ${escapeHtml(kondJalan)} · Pedestrian: ${escapeHtml(ped)} · ${escapeHtml(String(jmlTitik))} titik
+        Pedestrian: ${escapeHtml(String(sPed))}, Trans: ${escapeHtml(String(sTrans))} · ${escapeHtml(String(jmlTitik))} titik
       </div>
+      ${roadSummaryHtml}
     `;
+
+    // Daftar sekolah di dalam zona (klik item untuk langsung zoom ke titik sekolah)
+    if (details && details.pointsInside.length > 0) {
+      const toggleBtn = document.createElement('button');
+      toggleBtn.type = 'button';
+      toggleBtn.className = 'zone-points-toggle';
+      toggleBtn.textContent = `Lihat ${details.pointsInside.length} titik di dalam zona ▾`;
+
+      const ptList = document.createElement('ul');
+      ptList.className = 'zone-points-list hidden';
+
+      details.pointsInside.forEach((pt) => {
+        const dotColor =
+          pt.kondJalan === 'Aspal Baik'
+            ? '#16a34a'
+            : pt.kondJalan === 'Aspal Sedang'
+              ? '#eab308'
+              : '#dc2626';
+
+        const li = document.createElement('li');
+        li.className = 'zone-point-item';
+        li.title = 'Klik untuk menuju titik ini di peta';
+        li.innerHTML = `
+          <span class="color-dot" style="background:${dotColor}"></span>
+          <span class="zone-point-name">${escapeHtml(pt.kode)} · ${escapeHtml(pt.nama)}</span>
+          <span class="zone-point-road">${escapeHtml(pt.kondJalan.replace('Aspal ', ''))}</span>
+        `;
+        li.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (typeof onSelectPoint === 'function') {
+            onSelectPoint(pt.feature);
+          }
+        });
+        ptList.appendChild(li);
+      });
+
+      toggleBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const isHidden = ptList.classList.toggle('hidden');
+        toggleBtn.textContent = isHidden
+          ? `Lihat ${details.pointsInside.length} titik di dalam zona ▾`
+          : `Sembunyikan daftar titik ▴`;
+      });
+
+      card.appendChild(toggleBtn);
+      card.appendChild(ptList);
+    }
 
     card.addEventListener('click', () => {
       if (typeof onZoomToZone === 'function') {

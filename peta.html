@@ -47,11 +47,8 @@
         <button type="button" class="tab-btn active" data-tab="tab-layer" role="tab" aria-selected="true">
           Layer &amp; Filter
         </button>
-        <button type="button" class="tab-btn" data-tab="tab-analisis" role="tab" aria-selected="false">
-          Analisis Buffer
-        </button>
         <button type="button" class="tab-btn" data-tab="tab-zona" role="tab" aria-selected="false">
-          Skor Zona
+          Analisis &amp; Skor Zona
         </button>
       </div>
 
@@ -63,7 +60,7 @@
             <strong>Tips Cepat:</strong> Arahkan kursor ke titik/zona untuk info cepat, atau klik untuk melihat detail lengkap.
           </div>
 
-          <!-- Kontrol 5 Layer -->
+          <!-- Kontrol 4 Layer -->
           <div class="panel-section">
             <h2 class="panel-title">Layer Peta</h2>
             <div id="layer-controls" class="layer-list">
@@ -120,66 +117,7 @@
           </div>
         </section>
 
-        <!-- TAB 2: Analisis Spasial (Buffer & Spatial Query) -->
-        <section id="tab-analisis" class="tab-panel">
-          <div class="panel-section">
-            <h2 class="panel-title">Buffer Interaktif (Turf.js)</h2>
-            <p class="helper-text">
-              Aktifkan sakelar di bawah, atur radius layanan, lalu <strong>klik sebuah sekolah di peta</strong>
-              untuk melihat area jangkauan dan fasilitas lain di sekitarnya.
-            </p>
-
-            <label class="toggle-card">
-              <div class="toggle-card-text">
-                <strong>Mode Buffer Interaktif</strong>
-                <span>Klik titik di peta untuk analisis</span>
-              </div>
-              <span class="switch">
-                <input type="checkbox" id="toggle-buffer-mode" />
-                <span class="switch-slider"></span>
-              </span>
-            </label>
-
-            <div class="slider-group">
-              <div class="section-row">
-                <label for="buffer-radius" class="filter-label">Radius Layanan</label>
-                <strong id="buffer-radius-label" class="radius-pill">1000 m</strong>
-              </div>
-              <input
-                type="range"
-                id="buffer-radius"
-                min="500"
-                max="2000"
-                step="50"
-                value="1000"
-              />
-              <div class="slider-ticks">
-                <span>500 m</span>
-                <span>1000 m</span>
-                <span>1500 m</span>
-                <span>2000 m</span>
-              </div>
-            </div>
-
-            <div class="analysis-actions">
-              <button id="btn-clear-buffer" type="button" class="btn btn-secondary btn-full">
-                Hapus Buffer di Peta
-              </button>
-            </div>
-          </div>
-
-          <!-- Hasil Spatial Query -->
-          <div class="panel-section">
-            <h3 class="panel-subtitle">Hasil Spatial Query</h3>
-            <div id="buffer-result" class="analysis-result">
-              <p class="empty-state">
-                Belum ada sekolah dipilih. Aktifkan mode buffer lalu klik titik sekolah di peta.
-              </p>
-            </div>
-          </div>
-        </section>
-
-        <!-- TAB 3: Ringkasan Skor Zona & Zona Prioritas -->
+        <!-- TAB 2: Ringkasan Skor Zona & Zona Prioritas -->
         <section id="tab-zona" class="tab-panel">
           <div class="panel-section">
             <h2 class="panel-title">Bobot Penilaian Zona</h2>
@@ -241,13 +179,6 @@
           &times;
         </button>
         <div id="search-results" class="search-results hidden"></div>
-      </div>
-
-      <!-- Banner Animasi saat Mode Buffer Aktif -->
-      <div id="buffer-mode-banner" class="buffer-banner hidden" role="status">
-        <span class="pulse-dot"></span>
-        <span id="buffer-banner-text">Mode Buffer Aktif — Klik titik sekolah di peta!</span>
-        <button id="btn-exit-buffer-mode" type="button" class="buffer-banner-close">Selesai</button>
       </div>
 
       <!-- Toast Notifikasi Interaktif -->

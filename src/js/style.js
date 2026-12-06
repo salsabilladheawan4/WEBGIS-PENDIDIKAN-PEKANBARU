@@ -2,8 +2,7 @@
  * Modul simbologi & gaya layer peta (src/js/style.js)
  * - Titik: warna menurut Kond_Jalan, bentuk menurut Jenis, ukuran menurut Skor_Akses
  * - Rute: ketebalan garis menurut Panjang_m
- * - Zona analisis: warna menurut Kelas (hijau/kuning/merah)
- * - Buffer sekolah: warna transparan berbeda per Jarak_buf (500/1000/2000)
+ * - Zona sekolah & permukiman + zona analisis: warna menurut Kelas dengan label badge
  */
 import Style from 'ol/style/Style';
 import Fill from 'ol/style/Fill';
@@ -11,6 +10,7 @@ import Stroke from 'ol/style/Stroke';
 import CircleStyle from 'ol/style/Circle';
 import RegularShape from 'ol/style/RegularShape';
 import Text from 'ol/style/Text';
+import Point from 'ol/geom/Point';
 
 // Palet warna kondisi jalan untuk titik fasilitas
 export const ROAD_COLORS = {
@@ -24,13 +24,6 @@ export const CLASS_COLORS = {
   Tinggi: { fill: 'rgba(22, 163, 74, 0.30)', stroke: '#15803d', hex: '#16a34a' },
   Sedang: { fill: 'rgba(234, 179, 8, 0.34)', stroke: '#a16207', hex: '#eab308' },
   Rendah: { fill: 'rgba(220, 38, 38, 0.32)', stroke: '#b91c1c', hex: '#dc2626' },
-};
-
-// Palet warna buffer sekolah berdasarkan Jarak_buf
-export const BUFFER_COLORS = {
-  500: { fill: 'rgba(16, 185, 129, 0.24)', stroke: '#059669', label: '500 m (Sangat Dekat)' },
-  1000: { fill: 'rgba(59, 130, 246, 0.18)', stroke: '#2563eb', label: '1000 m (Dekat)' },
-  2000: { fill: 'rgba(139, 92, 246, 0.14)', stroke: '#7c3aed', label: '2000 m (Jauh)' },
 };
 
 // Keterangan bentuk simbol per jenis fasilitas (karena public/icon/school.png tidak tersedia)
@@ -189,108 +182,126 @@ export function routeStyleFunction(feature) {
 }
 
 /**
+ * Menentukan titik jangkar & perataan label tiap zona (A01-A05)
+ * di tepi luar poligon agar tidak tertindih oleh titik-titik sekolah di dalamnya.
+ */
+function getZoneLabelPlacement(feature) {
+  const geom = feature.getGeometry();
+  if (!geom) return { point: null, textAlign: 'center', textBaseline: 'middle', offsetX: 0, offsetY: 0 };
+
+  const [minX, minY, maxX, maxY] = geom.getExtent();
+  const midX = (minX + maxX) / 2;
+  const midY = (minY + maxY) / 2;
+  const kode = feature.get('Kode');
+
+  switch (kode) {
+    case 'A01':
+    case 'A02':
+      return { point: new Point([midX, maxY]), textAlign: 'center', textBaseline: 'bottom', offsetX: 0, offsetY: -8 };
+    case 'A03':
+      return { point: new Point([maxX, midY]), textAlign: 'left', textBaseline: 'middle', offsetX: 10, offsetY: 0 };
+    case 'A04':
+      return { point: new Point([minX, midY]), textAlign: 'right', textBaseline: 'middle', offsetX: -10, offsetY: 0 };
+    case 'A05':
+      return { point: new Point([midX, minY]), textAlign: 'center', textBaseline: 'top', offsetX: 0, offsetY: 8 };
+    default:
+      return { point: new Point([midX, maxY]), textAlign: 'center', textBaseline: 'bottom', offsetX: 0, offsetY: -8 };
+  }
+}
+
+/**
  * Gaya untuk layer Zona Pendidikan dasar (03_data_polygon.json)
- * Membedakan Zona Sekolah (indigo) dan Zona Permukiman (oranye).
+ * Membedakan Zona Sekolah (indigo) dan Zona Permukiman (oranye) dengan label badge jelas.
  */
 export function zoneStyleFunction(feature) {
   const kode = feature.get('Kode') || '';
   const jenisZona = feature.get('Jenis_Zona') || 'Zona Sekolah';
+  const jmlTitik = feature.get('Jml_Titik') ?? '-';
+  const luas = feature.get('Luas_ha') ?? '-';
   const isPermukiman = jenisZona === 'Zona Permukiman';
+  const borderColor = isPermukiman ? '#d97706' : '#4f46e5';
+  const placement = getZoneLabelPlacement(feature);
 
-  return new Style({
-    fill: new Fill({
-      color: isPermukiman ? 'rgba(217, 119, 6, 0.14)' : 'rgba(79, 70, 229, 0.14)',
+  return [
+    new Style({
+      fill: new Fill({
+        color: isPermukiman ? 'rgba(217, 119, 6, 0.14)' : 'rgba(79, 70, 229, 0.14)',
+      }),
+      stroke: new Stroke({
+        color: borderColor,
+        width: 2.4,
+        lineDash: isPermukiman ? [6, 4] : undefined,
+      }),
     }),
-    stroke: new Stroke({
-      color: isPermukiman ? '#d97706' : '#4f46e5',
-      width: 2.2,
-      lineDash: isPermukiman ? [6, 4] : undefined,
+    new Style({
+      geometry: placement.point,
+      zIndex: 80,
+      text: new Text({
+        text: `${kode} · ${jenisZona}\n${jmlTitik} Titik · ${luas} ha`,
+        font: '700 11px "Plus Jakarta Sans", system-ui, sans-serif',
+        textAlign: placement.textAlign,
+        textBaseline: placement.textBaseline,
+        offsetX: placement.offsetX,
+        offsetY: placement.offsetY,
+        overflow: true,
+        fill: new Fill({ color: isPermukiman ? '#92400e' : '#312e81' }),
+        backgroundFill: new Fill({ color: 'rgba(255, 255, 255, 0.94)' }),
+        backgroundStroke: new Stroke({ color: borderColor, width: 1.5 }),
+        padding: [4, 7, 4, 7],
+      }),
     }),
-    text: new Text({
-      text: `${kode}\n${jenisZona}`,
-      font: '700 10.5px "Plus Jakarta Sans", system-ui, sans-serif',
-      fill: new Fill({ color: isPermukiman ? '#92400e' : '#312e81' }),
-      stroke: new Stroke({ color: '#ffffff', width: 3 }),
-    }),
-  });
+  ];
 }
 
 /**
  * Gaya dinamis untuk layer Zona Hasil Analisis (04_data_hasil_analisis.json)
  * berdasarkan field Kelas (Tinggi=hijau, Sedang=kuning, Rendah=merah)
- * dengan garis batas solid untuk Zona Sekolah dan putus-putus untuk Zona Permukiman.
+ * dengan garis batas solid untuk Zona Sekolah, putus-putus untuk Zona Permukiman,
+ * serta label badge di tepi zona agar jelas dan tidak bertumpuk dengan titik.
  */
 export function analysisStyleFunction(feature) {
-  const kelas = feature.get('Kelas');
+  const kelas = feature.get('Kelas') || '-';
   const kode = feature.get('Kode') || '';
   const skor = feature.get('Skor');
   const jenisZona = feature.get('Jenis_Zona') || '';
+  const jmlTitik = feature.get('Jml_Titik') ?? '-';
   const isPermukiman = jenisZona === 'Zona Permukiman';
   const palette = CLASS_COLORS[kelas] || {
     fill: 'rgba(100, 116, 139, 0.28)',
     stroke: '#475569',
   };
 
-  return new Style({
-    fill: new Fill({ color: palette.fill }),
-    stroke: new Stroke({
-      color: palette.stroke,
-      width: 2.2,
-      lineDash: isPermukiman ? [6, 4] : undefined,
-    }),
-    text: new Text({
-      text: skor !== undefined ? `${kode} (${jenisZona === 'Zona Permukiman' ? 'Permukiman' : 'Sekolah'})\nSkor ${skor}` : kode,
-      font: '700 10.5px "Plus Jakarta Sans", system-ui, sans-serif',
-      fill: new Fill({ color: '#0f172a' }),
-      stroke: new Stroke({ color: '#ffffff', width: 3 }),
-    }),
-  });
-}
+  const labelShort = isPermukiman ? 'Zona Permukiman' : 'Zona Sekolah';
+  const line2 = skor !== undefined ? `Skor ${skor} (${kelas}) · ${jmlTitik} Titik` : `${kelas} · ${jmlTitik} Titik`;
+  const placement = getZoneLabelPlacement(feature);
 
-/**
- * Gaya dinamis untuk layer Buffer Sekolah (05_buffer_sekolah.json)
- * berdasarkan field Jarak_buf (500 / 1000 / 2000).
- */
-export function bufferLayerStyleFunction(feature) {
-  const jarak = Number(feature.get('Jarak_buf'));
-  const palette = BUFFER_COLORS[jarak] || {
-    fill: 'rgba(14, 165, 233, 0.16)',
-    stroke: '#0284c7',
-  };
-
-  return new Style({
-    fill: new Fill({ color: palette.fill }),
-    stroke: new Stroke({
-      color: palette.stroke,
-      width: 1.5,
-    }),
-  });
-}
-
-/**
- * Gaya untuk poligon buffer interaktif hasil analisis Turf.js.
- */
-export function interactiveBufferStyleFunction(feature) {
-  const geomType = feature.getGeometry()?.getType();
-  if (geomType === 'Point') {
-    // Penanda lingkaran sorot pada sekolah yang dipilih
-    return new Style({
-      image: new CircleStyle({
-        radius: 15,
-        fill: new Fill({ color: 'rgba(2, 132, 199, 0.22)' }),
-        stroke: new Stroke({ color: '#0284c7', width: 3 }),
+  return [
+    new Style({
+      fill: new Fill({ color: palette.fill }),
+      stroke: new Stroke({
+        color: palette.stroke,
+        width: 2.5,
+        lineDash: isPermukiman ? [7, 5] : undefined,
       }),
-    });
-  }
-
-  return new Style({
-    fill: new Fill({ color: 'rgba(14, 165, 233, 0.16)' }),
-    stroke: new Stroke({
-      color: '#0284c7',
-      width: 2.5,
-      lineDash: [8, 5],
     }),
-  });
+    new Style({
+      geometry: placement.point,
+      zIndex: 90,
+      text: new Text({
+        text: `${kode} · ${labelShort}\n${line2}`,
+        font: '700 11px "Plus Jakarta Sans", system-ui, sans-serif',
+        textAlign: placement.textAlign,
+        textBaseline: placement.textBaseline,
+        offsetX: placement.offsetX,
+        offsetY: placement.offsetY,
+        overflow: true,
+        fill: new Fill({ color: '#0f172a' }),
+        backgroundFill: new Fill({ color: 'rgba(255, 255, 255, 0.95)' }),
+        backgroundStroke: new Stroke({ color: palette.stroke, width: 1.8 }),
+        padding: [4, 8, 4, 8],
+      }),
+    }),
+  ];
 }
 
 /**
@@ -321,7 +332,7 @@ export function highlightStyleFunction(feature) {
     ];
   }
 
-  // Highlight poligon (zona / buffer)
+  // Highlight poligon zona
   return [
     new Style({
       fill: new Fill({ color: 'rgba(255, 255, 255, 0.18)' }),

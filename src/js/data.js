@@ -6,7 +6,7 @@
 import EsriJSON from 'ol/format/EsriJSON';
 import GeoJSON from 'ol/format/GeoJSON';
 
-// Daftar konfigurasi 5 layer utama sesuai struktur folder public/data/
+// Daftar konfigurasi 4 layer utama sesuai struktur folder public/data/
 export const LAYER_CONFIGS = [
   {
     key: 'points',
@@ -35,18 +35,10 @@ export const LAYER_CONFIGS = [
   {
     key: 'analysis',
     name: 'Zona Hasil Analisis',
-    description: '5 zona dengan skor & klasifikasi aksesibilitas',
+    description: '5 zona dengan skor, rincian kondisi jalan & klasifikasi',
     url: './data/04_data_hasil_analisis.json',
     defaultVisible: true,
     zIndex: 30,
-  },
-  {
-    key: 'buffers',
-    name: 'Buffer Sekolah',
-    description: 'Poligon jangkauan layanan sekolah (500/1000/2000 m)',
-    url: './data/05_buffer_sekolah.json',
-    defaultVisible: false,
-    zIndex: 10,
   },
 ];
 
@@ -129,7 +121,7 @@ async function loadSingleLayer(config) {
 }
 
 /**
- * Memuat seluruh 5 layer secara paralel.
+ * Memuat seluruh 4 layer secara paralel.
  * Mengembalikan objek peta hasil per key layer dan daftar layer yang tidak tersedia.
  */
 export async function loadAllLayers() {

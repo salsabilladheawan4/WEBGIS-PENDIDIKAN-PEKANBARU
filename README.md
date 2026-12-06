@@ -35,23 +35,22 @@ GIS-KEL3_3TIE/
 │   ├── data/
 │   │   ├── 01_data_point.json          # 30 titik fasilitas pendidikan & halte
 │   │   ├── 02_data_polyline.json       # 5 rute akses estimasi
-│   │   ├── 03_data_polygon.json        # 5 zona pendidikan estimasi
-│   │   ├── 04_data_hasil_analisis.json # 5 zona dengan skor & klasifikasi
-│   │   └── (05_buffer_sekolah.json)    # Opsional — dilewati otomatis jika belum tersedia
+│   │   ├── 03_data_polygon.json        # 5 zona sekolah & permukiman estimasi
+│   │   └── 04_data_hasil_analisis.json # 5 zona dengan skor & klasifikasi
 │   ├── icon/                     # Tempat ikon opsional (school.png)
-│   └── images/                   # Tempat foto lapangan (P14_01.jpg, dst.)
+│   └── images/                   # Dokumentasi foto lapangan (31 foto: P14_01.jpg - P27_02.jpg)
 └── src/
     ├── styles/
     │   ├── home.css              # Gaya halaman Home
     │   └── map.css               # Gaya halaman Peta
     └── js/
         ├── data.js               # Pemuatan data EsriJSON/GeoJSON (EPSG:4326 -> EPSG:3857)
-        ├── style.js              # Simbologi layer titik, rute, zona, analisis, dan buffer
+        ├── style.js              # Simbologi layer titik, rute, zona, dan zona hasil analisis
         ├── filter.js             # Filter gabungan AND (checkbox & dropdown)
-        ├── analysis.js           # Buffer interaktif Turf.js, spatial query, & ringkasan zona
+        ├── analysis.js           # Spatial join Turf.js, ringkasan skor zona, & zona prioritas
         └── main.js               # Inisialisasi peta OpenLayers, kontrol UI, legenda, & popup
 ```
 
 ## Catatan Data
 - Data rute (`02_data_polyline.json`) dan zona (`03_data_polygon.json`, `04_data_hasil_analisis.json`) merupakan estimasi dari titik-titik survei lapangan.
-- Jika file `public/data/05_buffer_sekolah.json` ditambahkan di kemudian hari (format EsriJSON maupun GeoJSON), layer **Buffer Sekolah** akan otomatis aktif di peta.
+- Analisis spasial menggunakan **Spatial Join** (`@turf/turf`) untuk merinci kondisi jalan dan daftar sekolah di dalam tiap zona, serta **Weighted Scoring** untuk menentukan zona prioritas.

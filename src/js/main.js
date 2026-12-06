@@ -1,7 +1,7 @@
 /**
  * Entry point halaman peta interaktif (src/js/main.js)
- * Mengintegrasikan OpenLayers, kontrol 5 layer, filter chip, pencarian sekolah,
- * hover tooltip, popup beranimasi, legenda dinamis, basemap OSM/Satelit, dan Turf.js.
+ * Mengintegrasikan OpenLayers, kontrol 4 layer, filter chip, pencarian sekolah,
+ * hover tooltip, popup beranimasi + foto, legenda dinamis, basemap OSM/Satelit, dan Turf.js.
  * Catatan: Tidak menggunakan localStorage maupun sessionStorage.
  */
 import '@fontsource/plus-jakarta-sans/400.css';
@@ -26,20 +26,16 @@ import { LAYER_CONFIGS, loadAllLayers } from './data.js';
 import {
   ROAD_COLORS,
   CLASS_COLORS,
-  BUFFER_COLORS,
   JENIS_SHAPES,
   pointStyleFunction,
   routeStyleFunction,
   zoneStyleFunction,
   analysisStyleFunction,
-  bufferLayerStyleFunction,
-  interactiveBufferStyleFunction,
   highlightStyleFunction,
 } from './style.js';
 import { initPointFilters } from './filter.js';
 import {
-  runBufferAndQuery,
-  renderBufferQueryResult,
+  computeZoneDetails,
   renderZoneSummaryPanel,
 } from './analysis.js';
 
@@ -52,7 +48,6 @@ const LAYER_DOT_COLORS = {
   routes: '#2563eb',
   zones: '#4f46e5',
   analysis: '#eab308',
-  buffers: '#7c3aed',
 };
 
 // Pemetaan fungsi gaya untuk masing-masing layer
@@ -61,7 +56,6 @@ const STYLE_MAP = {
   routes: routeStyleFunction,
   zones: zoneStyleFunction,
   analysis: analysisStyleFunction,
-  buffers: bufferLayerStyleFunction,
 };
 
 // State aplikasi di memori (tanpa localStorage/sessionStorage)
@@ -69,9 +63,6 @@ const appState = {
   layers: {},
   sources: {},
   allPointFeatures: [],
-  bufferMode: false,
-  selectedBufferFeature: null,
-  bufferRadius: 1000,
   toastTimer: null,
 };
 
@@ -114,15 +105,7 @@ async function initApp() {
     zIndex: 0,
   });
 
-  // 2. Layer khusus untuk poligon buffer interaktif Turf.js
-  const interactiveBufferSource = new VectorSource();
-  const interactiveBufferLayer = new VectorLayer({
-    source: interactiveBufferSource,
-    style: interactiveBufferStyleFunction,
-    zIndex: 45,
-  });
-
-  // 3. Overlay popup untuk menampilkan atribut objek saat diklik
+  // 2. Overlay popup untuk menampilkan atribut objek saat diklik
   const popupEl = document.getElementById('popup');
   const popupContentEl = document.getElementById('popup-content');
   const popupCloserEl = document.getElementById('popup-closer');
@@ -130,7 +113,10 @@ async function initApp() {
 
   const popupOverlay = new Overlay({
     element: popupEl,
+    positioning: 'bottom-center',
+    offset: [0, -14],
     autoPan: {
+      margin: 105,
       animation: { duration: 280 },
     },
   });
@@ -142,10 +128,10 @@ async function initApp() {
 
   popupCloserEl.addEventListener('click', closePopup);
 
-  // 4. Inisialisasi peta OpenLayers
+  // 3. Inisialisasi peta OpenLayers
   const map = new Map({
     target: 'map',
-    layers: [osmLayer, satelliteLayer, interactiveBufferLayer],
+    layers: [osmLayer, satelliteLayer],
     overlays: [popupOverlay],
     view: new View({
       center: PEKANBARU_CENTER,
@@ -155,7 +141,7 @@ async function initApp() {
     }),
   });
 
-  // 5. Muat 5 layer data spasial (otomatis melewati file yang tidak ada tanpa error)
+  // 5. Muat 4 layer data spasial (otomatis melewati file yang tidak ada tanpa error)
   const { datasets, missingLayers } = await loadAllLayers();
 
   LAYER_CONFIGS.forEach((cfg) => {
@@ -180,9 +166,38 @@ async function initApp() {
 
   appState.allPointFeatures = datasets.points?.features || [];
 
+  // Hitung rincian titik dan kondisi jalan di dalam tiap poligon zona (point-in-polygon)
+  computeZoneDetails(datasets.analysis?.features || [], appState.allPointFeatures);
+  computeZoneDetails(datasets.zones?.features || [], appState.allPointFeatures);
+
+  // Helper memfokuskan peta ke satu titik fasilitas lalu membuka popup-nya
+  const focusPointFeature = (feature) => {
+    const coords = feature.getGeometry()?.getCoordinates();
+    if (!coords) return;
+
+    if (appState.layers.points && !appState.layers.points.getVisible()) {
+      appState.layers.points.setVisible(true);
+      const cb = document.querySelector('input[data-layer-key="points"]');
+      if (cb) cb.checked = true;
+      updateLegend();
+    }
+
+    map.getView().animate(
+      {
+        center: coords,
+        zoom: 17,
+        duration: 450,
+      },
+      () => {
+        showFeaturePopup(feature, coords, popupContentEl, popupOverlay, popupEl, focusPointFeature);
+      }
+    );
+    showToast(`Menuju ${feature.get('Nama') || feature.get('Kode')}`);
+  };
+
   // 6. Render kontrol layer (toggle switch), filter chip, pencarian, ringkasan zona, dan legenda
   renderLayerControls(datasets, missingLayers, () => {
-    updateLegend(interactiveBufferSource);
+    updateLegend();
   });
 
   initPointFilters(appState.allPointFeatures, appState.sources.points, (filtered, isReset) => {
@@ -191,46 +206,30 @@ async function initApp() {
     }
   });
 
-  initFacilitySearch(appState.allPointFeatures, (feature) => {
-    const coords = feature.getGeometry()?.getCoordinates();
-    if (!coords) return;
+  initFacilitySearch(appState.allPointFeatures, focusPointFeature);
 
-    // Pastikan layer titik aktif agar objek yang dicari terlihat
-    if (appState.layers.points && !appState.layers.points.getVisible()) {
-      appState.layers.points.setVisible(true);
-      const cb = document.querySelector('input[data-layer-key="points"]');
-      if (cb) cb.checked = true;
-      updateLegend(interactiveBufferSource);
-    }
+  renderZoneSummaryPanel(
+    datasets.analysis?.features || [],
+    (zoneFeature) => {
+      const geom = zoneFeature.getGeometry();
+      if (!geom) return;
+      if (appState.layers.analysis && !appState.layers.analysis.getVisible()) {
+        appState.layers.analysis.setVisible(true);
+        const cb = document.querySelector('input[data-layer-key="analysis"]');
+        if (cb) cb.checked = true;
+        updateLegend();
+      }
+      map.getView().fit(geom.getExtent(), {
+        padding: [65, 65, 65, 65],
+        duration: 550,
+        maxZoom: 16,
+      });
+      showToast(`Memfokuskan ${zoneFeature.get('Kode')} (${zoneFeature.get('Jenis_Zona')})`);
+    },
+    focusPointFeature
+  );
 
-    // Animasi terbang halus menuju sekolah
-    map.getView().animate({
-      center: coords,
-      zoom: 17,
-      duration: 600,
-    });
-    showFeaturePopup(feature, coords, popupContentEl, popupOverlay, popupEl);
-    showToast(`Menuju ${feature.get('Nama') || feature.get('Kode')}`);
-  });
-
-  renderZoneSummaryPanel(datasets.analysis?.features || [], (zoneFeature) => {
-    const geom = zoneFeature.getGeometry();
-    if (!geom) return;
-    if (appState.layers.analysis && !appState.layers.analysis.getVisible()) {
-      appState.layers.analysis.setVisible(true);
-      const cb = document.querySelector('input[data-layer-key="analysis"]');
-      if (cb) cb.checked = true;
-      updateLegend(interactiveBufferSource);
-    }
-    map.getView().fit(geom.getExtent(), {
-      padding: [65, 65, 65, 65],
-      duration: 550,
-      maxZoom: 16,
-    });
-    showToast(`Memfokuskan ${zoneFeature.get('Kode')} (${zoneFeature.get('Jenis_Zona')})`);
-  });
-
-  updateLegend(interactiveBufferSource);
+  updateLegend();
 
   // 7. Fungsi "Zoom ke Semua Data"
   const zoomToAllData = (announce = false) => {
@@ -266,84 +265,7 @@ async function initApp() {
     });
   });
 
-  // 9. Kontrol Analisis Buffer Interaktif (Turf.js)
-  const bufferModeToggle = document.getElementById('toggle-buffer-mode');
-  const bufferBanner = document.getElementById('buffer-mode-banner');
-  const bufferBannerText = document.getElementById('buffer-banner-text');
-  const exitBufferModeBtn = document.getElementById('btn-exit-buffer-mode');
-  const radiusSlider = document.getElementById('buffer-radius');
-  const radiusLabel = document.getElementById('buffer-radius-label');
-  const clearBufferBtn = document.getElementById('btn-clear-buffer');
-
-  const syncBufferModeUi = (active) => {
-    appState.bufferMode = active;
-    bufferModeToggle.checked = active;
-    bufferBanner.classList.toggle('hidden', !active);
-    bufferBannerText.textContent = `Mode Buffer Aktif (${appState.bufferRadius} m) — Klik titik sekolah di peta!`;
-    map.getTargetElement().style.cursor = active ? 'crosshair' : '';
-  };
-
-  const executeInteractiveBuffer = (feature, shouldFit = true) => {
-    appState.selectedBufferFeature = feature;
-    const result = runBufferAndQuery(
-      feature,
-      appState.allPointFeatures,
-      appState.bufferRadius,
-      interactiveBufferSource
-    );
-
-    renderBufferQueryResult(result, (targetFeature) => {
-      const coords = targetFeature.getGeometry()?.getCoordinates();
-      if (coords) {
-        map.getView().animate({ center: coords, zoom: 17, duration: 480 });
-        showFeaturePopup(targetFeature, coords, popupContentEl, popupOverlay, popupEl);
-      }
-    });
-
-    updateLegend(interactiveBufferSource);
-
-    if (shouldFit && result?.bufferExtent) {
-      map.getView().fit(result.bufferExtent, {
-        padding: [65, 65, 65, 65],
-        duration: 500,
-        maxZoom: 16,
-      });
-      showToast(`Buffer ${appState.bufferRadius} m: ${result.insideFacilities.length} titik dalam radius`);
-    }
-  };
-
-  bufferModeToggle.addEventListener('change', (e) => {
-    syncBufferModeUi(e.target.checked);
-    if (e.target.checked) {
-      showToast('Mode Buffer aktif — klik sebuah titik sekolah di peta');
-    }
-  });
-
-  exitBufferModeBtn.addEventListener('click', () => {
-    syncBufferModeUi(false);
-    showToast('Mode Buffer dinonaktifkan');
-  });
-
-  radiusSlider.addEventListener('input', (e) => {
-    appState.bufferRadius = Number(e.target.value);
-    radiusLabel.textContent = `${appState.bufferRadius} m`;
-    if (appState.bufferMode) {
-      bufferBannerText.textContent = `Mode Buffer Aktif (${appState.bufferRadius} m) — Klik titik sekolah di peta!`;
-    }
-    if (appState.selectedBufferFeature) {
-      executeInteractiveBuffer(appState.selectedBufferFeature, false);
-    }
-  });
-
-  clearBufferBtn.addEventListener('click', () => {
-    appState.selectedBufferFeature = null;
-    interactiveBufferSource.clear();
-    renderBufferQueryResult(null);
-    updateLegend(interactiveBufferSource);
-    showToast('Buffer interaktif dihapus');
-  });
-
-  // 10. Feature Overlay untuk Highlight saat Hover (sesuai Modul 8 OpenLayers)
+  // 9. Feature Overlay untuk Highlight saat Hover (sesuai Modul 8 OpenLayers)
   const featureOverlay = new VectorLayer({
     source: new VectorSource(),
     map,
@@ -365,14 +287,14 @@ async function initApp() {
   };
 
   // Interaksi Klik & Hover Tooltip pada Peta
-  const priorityOrder = ['points', 'routes', 'analysis', 'zones', 'buffers'];
+  const priorityOrder = ['points', 'routes', 'analysis', 'zones'];
 
   const getTopFeatureAtPixel = (pixel) => {
     const hits = [];
     map.forEachFeatureAtPixel(
       pixel,
       (feature, layer) => {
-        if (!layer || !layer.get('key') || feature.get('_isInteractiveBuffer')) return;
+        if (!layer || !layer.get('key')) return;
         hits.push({ feature, layerKey: layer.get('key') });
       },
       { hitTolerance: 6 }
@@ -389,13 +311,7 @@ async function initApp() {
       return;
     }
 
-    if (appState.bufferMode && topHit.layerKey === 'points') {
-      closePopup();
-      executeInteractiveBuffer(topHit.feature, true);
-      return;
-    }
-
-    showFeaturePopup(topHit.feature, evt.coordinate, popupContentEl, popupOverlay, popupEl);
+    showFeaturePopup(topHit.feature, evt.coordinate, popupContentEl, popupOverlay, popupEl, focusPointFeature);
   });
 
   // Hover tooltip mengambang + highlight featureOverlay saat pointermove
@@ -408,12 +324,7 @@ async function initApp() {
 
     const topHit = getTopFeatureAtPixel(evt.pixel);
     highlightFeature(topHit ? topHit.feature : null);
-
-    if (appState.bufferMode) {
-      map.getTargetElement().style.cursor = 'crosshair';
-    } else {
-      map.getTargetElement().style.cursor = topHit ? 'pointer' : '';
-    }
+    map.getTargetElement().style.cursor = topHit ? 'pointer' : '';
 
     if (!topHit) {
       tooltipEl.classList.add('hidden');
@@ -423,15 +334,21 @@ async function initApp() {
     const f = topHit.feature;
     let label = '';
     if (topHit.layerKey === 'points') {
-      label = `${f.get('Nama') || f.get('Kode')} · ${f.get('Jenis') || ''} · Skor ${f.get('Skor_Akses') ?? '-'}`;
+      label = `${f.get('Nama') || f.get('Kode')} · ${f.get('Jenis') || ''} · ${f.get('Kond_Jalan') || ''} · Skor ${f.get('Skor_Akses') ?? '-'}`;
     } else if (topHit.layerKey === 'routes') {
       label = `Rute ${f.get('Kode')}: ${f.get('Dari')} → ${f.get('Tujuan')} (${f.get('Panjang_m')} m)`;
     } else if (topHit.layerKey === 'analysis') {
-      label = `${f.get('Kode')} (${f.get('Jenis_Zona')}) · Skor ${f.get('Skor')} · ${f.get('Kelas')}`;
+      const det = f.get('_zoneDetails');
+      const roadTxt = det
+        ? ` · Jalan: ${det.roadCounts['Aspal Baik']} Baik, ${det.roadCounts['Aspal Sedang']} Sedang, ${det.roadCounts['Aspal Berlubang']} Berlubang`
+        : '';
+      label = `${f.get('Kode')} (${f.get('Jenis_Zona')}) · Skor ${f.get('Skor')} (${f.get('Kelas')})${roadTxt}`;
     } else if (topHit.layerKey === 'zones') {
-      label = `${f.get('Kode')} · ${f.get('Jenis_Zona')} (${f.get('Jml_Titik')} titik)`;
-    } else {
-      label = `${f.get('Nama') || f.get('Kode') || 'Buffer'} (${f.get('Jarak_buf') || ''} m)`;
+      const det = f.get('_zoneDetails');
+      const roadTxt = det
+        ? ` · ${det.roadCounts['Aspal Baik']} Baik, ${det.roadCounts['Aspal Sedang']} Sedang, ${det.roadCounts['Aspal Berlubang']} Berlubang`
+        : '';
+      label = `${f.get('Kode')} · ${f.get('Jenis_Zona')} (${f.get('Jml_Titik')} titik${roadTxt})`;
     }
 
     tooltipEl.textContent = label;
@@ -523,7 +440,7 @@ function initFacilitySearch(allPointFeatures, onSelectFeature) {
 }
 
 /**
- * Merender daftar 5 layer dengan toggle switch modern pada panel samping.
+ * Merender daftar 4 layer dengan toggle switch modern pada panel samping.
  */
 function renderLayerControls(datasets, missingLayers, onToggle) {
   const container = document.getElementById('layer-controls');
@@ -603,7 +520,7 @@ function renderLayerControls(datasets, missingLayers, onToggle) {
 /**
  * Memperbarui isi legenda secara dinamis mengikuti layer yang sedang aktif.
  */
-function updateLegend(interactiveBufferSource) {
+function updateLegend() {
   const legendContent = document.getElementById('legend-content');
   const sections = [];
 
@@ -683,37 +600,6 @@ function updateLegend(interactiveBufferSource) {
     `);
   }
 
-  if (appState.layers.buffers?.getVisible()) {
-    const bufRows = Object.values(BUFFER_COLORS)
-      .map(
-        (pal) => `
-        <div class="legend-row">
-          <span class="legend-swatch" style="background:${pal.fill}; border-color:${pal.stroke};"></span>
-          <span>${pal.label}</span>
-        </div>`
-      )
-      .join('');
-
-    sections.push(`
-      <div>
-        <div class="legend-group-title">Buffer Sekolah</div>
-        ${bufRows}
-      </div>
-    `);
-  }
-
-  if (interactiveBufferSource.getFeatures().length > 0) {
-    sections.push(`
-      <div>
-        <div class="legend-group-title">Buffer Interaktif (Turf.js)</div>
-        <div class="legend-row">
-          <span class="legend-swatch" style="background:rgba(14,165,233,0.2); border:2px dashed #0284c7;"></span>
-          <span>Radius ${appState.bufferRadius} m</span>
-        </div>
-      </div>
-    `);
-  }
-
   legendContent.innerHTML =
     sections.length > 0
       ? sections.join('')
@@ -721,25 +607,238 @@ function updateLegend(interactiveBufferSource) {
 }
 
 /**
- * Menampilkan popup atribut fitur dengan animasi pop-in saat objek diklik.
+ * Menampilkan popup kartu interaktif modern saat objek pada peta diklik.
+ * - Foto tampil langsung di bagian atas (tanpa perlu scroll)
+ * - Status kelas akses & kondisi jalan tampil sebagai badge warna
+ * - Rincian teknis (koordinat, sumber) dikemas dalam accordion ringkas
  */
-function showFeaturePopup(feature, coordinate, contentEl, overlay, popupEl) {
+function showFeaturePopup(feature, coordinate, contentEl, overlay, popupEl, onSelectPoint) {
   const layerKey = feature.get('_layerKey');
   const props = feature.getProperties();
 
   const title = props.Nama || props.Title || props.Kode || 'Detail Objek';
-  const subtitle = props.Title && props.Title !== title ? props.Title : `Layer: ${layerKey}`;
 
-  const fieldOrderByLayer = {
+  const getRoadDotColor = (kond) => {
+    if (kond === 'Aspal Baik') return '#16a34a';
+    if (kond === 'Aspal Sedang') return '#eab308';
+    if (kond === 'Aspal Berlubang') return '#dc2626';
+    return '#64748b';
+  };
+
+  const getKelasBadgeClass = (kelas) => {
+    if (kelas === 'Tinggi') return 'badge-tinggi';
+    if (kelas === 'Sedang') return 'badge-sedang';
+    return 'badge-rendah';
+  };
+
+  contentEl.innerHTML = '';
+
+  // 1. Header Kartu + Badge Ringkas
+  const headerEl = document.createElement('div');
+  headerEl.className = 'popup-header';
+
+  const tagsEl = document.createElement('div');
+  tagsEl.className = 'popup-tags';
+
+  if (props.Kode) {
+    const codeBadge = document.createElement('span');
+    codeBadge.className = 'popup-tag-code';
+    codeBadge.textContent = props.Kode;
+    tagsEl.appendChild(codeBadge);
+  }
+
+  if (layerKey === 'points' && props.Jenis) {
+    const typeBadge = document.createElement('span');
+    typeBadge.className = 'popup-tag-type';
+    typeBadge.textContent = props.Jenis;
+    tagsEl.appendChild(typeBadge);
+  } else if (props.Jenis_Zona) {
+    const typeBadge = document.createElement('span');
+    typeBadge.className = 'popup-tag-type';
+    typeBadge.textContent = props.Jenis_Zona;
+    tagsEl.appendChild(typeBadge);
+  } else if (layerKey === 'routes') {
+    const typeBadge = document.createElement('span');
+    typeBadge.className = 'popup-tag-type';
+    typeBadge.textContent = 'Rute Estimasi';
+    tagsEl.appendChild(typeBadge);
+  }
+
+  const kelasVal = props.Kelas_Akses || props.Kelas;
+  const skorVal = props.Skor_Akses ?? props.Skor;
+  if (kelasVal) {
+    const statusBadge = document.createElement('span');
+    statusBadge.className = `badge ${getKelasBadgeClass(kelasVal)}`;
+    statusBadge.textContent = skorVal !== undefined ? `Skor ${skorVal} · ${kelasVal}` : kelasVal;
+    tagsEl.appendChild(statusBadge);
+  }
+
+  const titleEl = document.createElement('div');
+  titleEl.className = 'popup-title';
+  titleEl.textContent = String(title);
+
+  headerEl.appendChild(tagsEl);
+  headerEl.appendChild(titleEl);
+  contentEl.appendChild(headerEl);
+
+  // 2. Galeri Foto Lapangan langsung di bagian atas (khusus titik yang memiliki foto)
+  if (layerKey === 'points' && props.Foto && String(props.Foto).trim() !== '') {
+    const photoPaths = String(props.Foto)
+      .split(';')
+      .map((p) => p.trim())
+      .filter(Boolean)
+      .map((rawPath) => (rawPath.startsWith('./') || rawPath.startsWith('/') ? rawPath : `./${rawPath}`));
+
+    if (photoPaths.length > 0) {
+      const gallery = document.createElement('div');
+      gallery.className = 'popup-gallery';
+
+      let activeIdx = 0;
+      const heroWrap = document.createElement('div');
+      heroWrap.className = 'popup-hero-wrap';
+
+      const heroImg = document.createElement('img');
+      heroImg.className = 'popup-hero-img';
+      heroImg.src = photoPaths[0];
+      heroImg.alt = `Foto ${title}`;
+      heroImg.title = 'Klik untuk memperbesar foto';
+
+      const photoCounter = document.createElement('span');
+      photoCounter.className = 'popup-photo-counter';
+      photoCounter.textContent = `1 / ${photoPaths.length} · Klik perbesar`;
+
+      heroImg.addEventListener('click', () => {
+        openPhotoLightbox(photoPaths[activeIdx], `${title} — Foto ${activeIdx + 1}`);
+      });
+
+      heroImg.onerror = () => {
+        gallery.remove();
+      };
+
+      heroWrap.appendChild(heroImg);
+      heroWrap.appendChild(photoCounter);
+      gallery.appendChild(heroWrap);
+
+      if (photoPaths.length > 1) {
+        const thumbs = document.createElement('div');
+        thumbs.className = 'popup-thumbs';
+
+        photoPaths.forEach((src, idx) => {
+          const thumb = document.createElement('img');
+          thumb.src = src;
+          thumb.alt = `Thumbnail ${idx + 1}`;
+          thumb.className = idx === 0 ? 'popup-thumb active' : 'popup-thumb';
+          thumb.addEventListener('click', () => {
+            activeIdx = idx;
+            heroImg.src = src;
+            photoCounter.textContent = `${idx + 1} / ${photoPaths.length} · Klik perbesar`;
+            thumbs.querySelectorAll('.popup-thumb').forEach((t, i) => {
+              t.classList.toggle('active', i === idx);
+            });
+          });
+          thumbs.appendChild(thumb);
+        });
+
+        gallery.appendChild(thumbs);
+      }
+
+      contentEl.appendChild(gallery);
+    }
+  }
+
+  // 3. Grid Metrik Ringkas (2 kolom)
+  const metricsEl = document.createElement('div');
+  metricsEl.className = 'popup-metrics';
+
+  const addMetric = (label, value, dotColor = null) => {
+    if (value === undefined || value === null || String(value) === '') return;
+    const item = document.createElement('div');
+    item.className = 'popup-metric-item';
+    const dotHtml = dotColor ? `<i class="color-dot" style="background:${dotColor}"></i>` : '';
+    item.innerHTML = `
+      <span class="popup-metric-label">${escapeHtml(label)}</span>
+      <span class="popup-metric-val">${dotHtml}${escapeHtml(String(value))}</span>
+    `;
+    metricsEl.appendChild(item);
+  };
+
+  if (layerKey === 'points') {
+    addMetric('Kondisi Jalan', props.Kond_Jalan, getRoadDotColor(props.Kond_Jalan));
+    addMetric('Pedestrian', props.Pedestrian);
+    addMetric('Trans. Utama', props.Trans_Utama);
+    addMetric('Moda Tersedia', props.Transport);
+  } else if (layerKey === 'routes') {
+    addMetric('Asal', props.Dari);
+    addMetric('Tujuan', props.Tujuan);
+    addMetric('Panjang Rute', props.Panjang_m ? `${props.Panjang_m} m` : '-');
+    addMetric('Waktu Tempuh', props.Waktu_mnt ? `${props.Waktu_mnt} mnt` : '-');
+    addMetric('Kondisi Jalan', props.Kond_Jalan, getRoadDotColor(props.Kond_Jalan));
+    addMetric('Transportasi', props.Transport);
+  } else if (layerKey === 'analysis') {
+    addMetric('Jarak (40%)', `Skor ${props.S_Jarak ?? '-'}`);
+    addMetric('Jalan (25%)', `Skor ${props.S_Jalan ?? '-'}`);
+    addMetric('Pedestrian (20%)', `Skor ${props.S_Ped ?? '-'}`);
+    addMetric('Trans. (15%)', `Skor ${props.S_Trans ?? '-'}`);
+  } else if (layerKey === 'zones') {
+    addMetric('Jarak Rata-rata', props.Jarak_m ? `${props.Jarak_m} m` : '-');
+    addMetric('Waktu Tempuh', props.Waktu_mnt ? `${props.Waktu_mnt} mnt` : '-');
+    addMetric('Luas Area', props.Luas_ha ? `${props.Luas_ha} ha` : '-');
+    addMetric('Jumlah Titik', props.Jml_Titik);
+  }
+
+  if (metricsEl.children.length > 0) {
+    contentEl.appendChild(metricsEl);
+  }
+
+  // 4. Rincian Titik & Kondisi Jalan untuk layer Zona
+  if ((layerKey === 'analysis' || layerKey === 'zones') && props._zoneDetails) {
+    const det = props._zoneDetails;
+    const zoneSection = document.createElement('div');
+    zoneSection.className = 'popup-zone-details';
+
+    zoneSection.innerHTML = `
+      <div class="popup-section-heading">Rincian Titik &amp; Kondisi Jalan di Zona Ini</div>
+      <div class="zone-road-pills">
+        <span class="road-pill"><i class="color-dot" style="background:#16a34a"></i>Baik: ${det.roadCounts['Aspal Baik']}</span>
+        <span class="road-pill"><i class="color-dot" style="background:#eab308"></i>Sedang: ${det.roadCounts['Aspal Sedang']}</span>
+        <span class="road-pill"><i class="color-dot" style="background:#dc2626"></i>Berlubang: ${det.roadCounts['Aspal Berlubang']}</span>
+      </div>
+      <div class="zone-ped-info">
+        Trotoar: <strong>${det.pedCounts['Ada Trotoar']} ada</strong> · <strong>${det.pedCounts['Tidak Ada']} tidak ada</strong> · Rata-rata skor titik: <strong>${det.avgPointScore}</strong>
+      </div>
+    `;
+
+    if (det.pointsInside.length > 0) {
+      const listEl = document.createElement('ul');
+      listEl.className = 'zone-points-list';
+
+      det.pointsInside.forEach((pt) => {
+        const dotColor = getRoadDotColor(pt.kondJalan);
+        const li = document.createElement('li');
+        li.className = 'zone-point-item';
+        li.title = 'Klik untuk menuju titik ini';
+        li.innerHTML = `
+          <span class="color-dot" style="background:${dotColor}"></span>
+          <span class="zone-point-name">${escapeHtml(pt.kode)} · ${escapeHtml(pt.nama)}</span>
+          <span class="zone-point-road">${escapeHtml(pt.kondJalan.replace('Aspal ', ''))}</span>
+        `;
+        li.addEventListener('click', () => {
+          if (typeof onSelectPoint === 'function') {
+            onSelectPoint(pt.feature);
+          }
+        });
+        listEl.appendChild(li);
+      });
+
+      zoneSection.appendChild(listEl);
+    }
+
+    contentEl.appendChild(zoneSection);
+  }
+
+  // 5. Accordion Rincian Teknis (koordinat, elevasi, tanggal, sumber)
+  const techFieldsByLayer = {
     points: [
-      ['Kode', 'Kode'],
-      ['Jenis', 'Jenis'],
-      ['Kond_Jalan', 'Kondisi Jalan'],
-      ['Pedestrian', 'Pedestrian'],
-      ['Trans_Utama', 'Transportasi Utama'],
-      ['Transport', 'Moda Tersedia'],
-      ['Skor_Akses', 'Skor Akses'],
-      ['Kelas_Akses', 'Kelas Akses'],
       ['Elevasi', 'Elevasi (m)'],
       ['Latitude', 'Latitude'],
       ['Longitude', 'Longitude'],
@@ -747,100 +846,50 @@ function showFeaturePopup(feature, coordinate, contentEl, overlay, popupEl) {
       ['Sumber', 'Sumber'],
     ],
     routes: [
-      ['Kode', 'Kode Rute'],
-      ['Dari', 'Dari'],
-      ['Tujuan', 'Tujuan'],
-      ['Kode_Tujuan', 'Kode Tujuan'],
-      ['Via', 'Via'],
-      ['Panjang_m', 'Panjang (m)'],
-      ['Waktu_mnt', 'Estimasi Waktu (mnt)'],
-      ['Kond_Jalan', 'Kondisi Jalan'],
+      ['Via', 'Melalui Titik'],
       ['Pedestrian', 'Pedestrian'],
-      ['Transport', 'Transportasi'],
       ['Sumber', 'Sumber'],
     ],
     zones: [
-      ['Kode', 'Kode Zona'],
-      ['Jenis_Zona', 'Jenis Zona'],
-      ['Jml_Titik', 'Jumlah Titik'],
-      ['Jarak_m', 'Jarak Rata-rata (m)'],
-      ['Waktu_mnt', 'Waktu (mnt)'],
-      ['Kond_Jalan', 'Kondisi Jalan'],
+      ['Kond_Jalan', 'Kondisi Dominan'],
       ['Pedestrian', 'Pedestrian'],
       ['Transport', 'Transportasi'],
-      ['Luas_ha', 'Luas (ha)'],
       ['Sumber', 'Sumber'],
     ],
     analysis: [
-      ['Kode', 'Kode Zona'],
-      ['Jenis_Zona', 'Jenis Zona'],
-      ['Skor', 'Skor Akhir'],
-      ['Kelas', 'Kelas Akses'],
-      ['S_Jarak', 'Skor Jarak (40%)'],
-      ['S_Jalan', 'Skor Jalan (25%)'],
-      ['S_Ped', 'Skor Pedestrian (20%)'],
-      ['S_Trans', 'Skor Transportasi (15%)'],
-      ['Jml_Titik', 'Jumlah Titik'],
-      ['Join_Count', 'Join Count'],
-      ['Luas_ha', 'Luas (ha)'],
+      ['Luas_ha', 'Luas Area (ha)'],
       ['Metode', 'Metode'],
-    ],
-    buffers: [
-      ['Kode', 'Kode'],
-      ['Nama', 'Nama'],
-      ['Jarak_buf', 'Jarak Buffer (m)'],
-      ['Kategori', 'Kategori'],
     ],
   };
 
-  const fields = fieldOrderByLayer[layerKey] || [];
-  const rowsHtml = fields
-    .filter(([key]) => props[key] !== undefined && props[key] !== null && String(props[key]) !== '')
-    .map(
-      ([key, label]) => `
-      <tr>
-        <th>${escapeHtml(label)}</th>
-        <td>${escapeHtml(String(props[key]))}</td>
-      </tr>`
-    )
-    .join('');
+  const techFields = (techFieldsByLayer[layerKey] || []).filter(
+    ([key]) => props[key] !== undefined && props[key] !== null && String(props[key]) !== ''
+  );
 
-  contentEl.innerHTML = `
-    <div class="popup-title">${escapeHtml(String(title))}</div>
-    <div class="popup-subtitle">${escapeHtml(String(subtitle))}</div>
-    <table class="popup-table">${rowsHtml}</table>
-  `;
+  if (techFields.length > 0) {
+    const detailsEl = document.createElement('details');
+    detailsEl.className = 'popup-tech-details';
 
-  if (layerKey === 'points' && props.Foto && String(props.Foto).trim() !== '') {
-    const photoPaths = String(props.Foto)
-      .split(';')
-      .map((p) => p.trim())
-      .filter(Boolean);
+    const summaryEl = document.createElement('summary');
+    summaryEl.textContent = 'Rincian Teknis & Sumber Data';
+    detailsEl.appendChild(summaryEl);
 
-    if (photoPaths.length > 0) {
-      const photoGrid = document.createElement('div');
-      photoGrid.className = 'popup-photos';
+    const tableRows = techFields
+      .map(
+        ([key, label]) => `
+        <tr>
+          <th>${escapeHtml(label)}</th>
+          <td>${escapeHtml(String(props[key]))}</td>
+        </tr>`
+      )
+      .join('');
 
-      photoPaths.forEach((rawPath) => {
-        const normalizedPath = rawPath.startsWith('./') || rawPath.startsWith('/')
-          ? rawPath
-          : `./${rawPath}`;
+    const tbl = document.createElement('table');
+    tbl.className = 'popup-table';
+    tbl.innerHTML = tableRows;
+    detailsEl.appendChild(tbl);
 
-        const img = document.createElement('img');
-        img.src = normalizedPath;
-        img.alt = `Foto ${title}`;
-        img.loading = 'lazy';
-        img.onerror = () => {
-          img.remove();
-          if (photoGrid.children.length === 0) {
-            photoGrid.remove();
-          }
-        };
-        photoGrid.appendChild(img);
-      });
-
-      contentEl.appendChild(photoGrid);
-    }
+    contentEl.appendChild(detailsEl);
   }
 
   // Picu ulang animasi pop-in tiap kali popup dibuka
@@ -848,6 +897,36 @@ function showFeaturePopup(feature, coordinate, contentEl, overlay, popupEl) {
   void popupEl.offsetWidth;
   popupEl.classList.remove('hidden');
   overlay.setPosition(coordinate);
+}
+
+/**
+ * Membuka pratinjau foto ukuran penuh (lightbox) saat foto di popup diklik.
+ */
+function openPhotoLightbox(src, caption) {
+  let modal = document.getElementById('photo-lightbox');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'photo-lightbox';
+    modal.className = 'photo-lightbox';
+    modal.innerHTML = `
+      <div class="photo-lightbox-card" role="dialog" aria-modal="true" aria-label="Pratinjau Foto">
+        <button type="button" class="photo-lightbox-close" aria-label="Tutup foto">&times;</button>
+        <img class="photo-lightbox-img" src="" alt="" />
+        <div class="photo-lightbox-caption"></div>
+      </div>
+    `;
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal || e.target.classList.contains('photo-lightbox-close')) {
+        modal.classList.add('hidden');
+      }
+    });
+    document.body.appendChild(modal);
+  }
+
+  modal.querySelector('.photo-lightbox-img').src = src;
+  modal.querySelector('.photo-lightbox-img').alt = caption;
+  modal.querySelector('.photo-lightbox-caption').textContent = caption;
+  modal.classList.remove('hidden');
 }
 
 /**
