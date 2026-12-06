@@ -88,10 +88,20 @@ function showToast(message) {
  * Inisialisasi seluruh komponen peta setelah DOM siap.
  */
 async function initApp() {
-  // 1. Basemap OSM dan Satelit (Esri World Imagery)
+  // 1. Basemap OSM, Terang Minimalis (CartoDB Positron), dan Satelit (Esri World Imagery)
   const osmLayer = new TileLayer({
     source: new OSM(),
     visible: true,
+    zIndex: 0,
+  });
+
+  const lightLayer = new TileLayer({
+    source: new XYZ({
+      url: 'https://{a-d}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+      attributions: '&copy; OpenStreetMap contributors &copy; CARTO',
+      maxZoom: 20,
+    }),
+    visible: false,
     zIndex: 0,
   });
 
@@ -131,7 +141,7 @@ async function initApp() {
   // 3. Inisialisasi peta OpenLayers
   const map = new Map({
     target: 'map',
-    layers: [osmLayer, satelliteLayer],
+    layers: [osmLayer, lightLayer, satelliteLayer],
     overlays: [popupOverlay],
     view: new View({
       center: PEKANBARU_CENTER,
@@ -252,16 +262,23 @@ async function initApp() {
   document.getElementById('btn-zoom-all').addEventListener('click', () => zoomToAllData(true));
   zoomToAllData(false);
 
-  // 8. Switcher Basemap (OSM / Satelit)
+  // 8. Switcher Basemap (OSM / Terang Minimalis / Satelit)
+  const basemapLabels = {
+    osm: 'Peta dasar: OpenStreetMap',
+    terang: 'Peta dasar: Terang Minimalis',
+    satelit: 'Peta dasar: Citra Satelit',
+  };
+
   document.querySelectorAll('.basemap-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       const mode = btn.dataset.basemap;
       osmLayer.setVisible(mode === 'osm');
+      lightLayer.setVisible(mode === 'terang');
       satelliteLayer.setVisible(mode === 'satelit');
       document.querySelectorAll('.basemap-btn').forEach((b) => {
         b.classList.toggle('active', b === btn);
       });
-      showToast(mode === 'osm' ? 'Peta dasar: OpenStreetMap' : 'Peta dasar: Citra Satelit');
+      showToast(basemapLabels[mode] || 'Peta dasar diperbarui');
     });
   });
 
