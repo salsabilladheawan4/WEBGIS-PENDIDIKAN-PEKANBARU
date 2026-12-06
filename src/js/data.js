@@ -45,6 +45,47 @@ export const LAYER_CONFIGS = [
 const esriFormat = new EsriJSON();
 const geoJsonFormat = new GeoJSON();
 
+const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL || '')
+  .trim()
+  .replace(/\/rest\/v1\/?$/i, '')
+  .replace(/\/$/, '');
+const SUPABASE_ANON_KEY = (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
+
+/**
+ * Mengambil satu layer GeoJSON dari fungsi RPC Supabase (PostGIS).
+ * Mengembalikan null bila kredensial belum diatur atau permintaan gagal.
+ */
+async function fetchFromSupabaseRpc(layerKey) {
+  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return null;
+
+  try {
+    const headers = {
+      'Content-Type': 'application/json',
+      apikey: SUPABASE_ANON_KEY,
+    };
+    // Key format baru (sb_publishable_...) bukan JWT, jadi Authorization Bearer hanya untuk key JWT (eyJ...)
+    if (SUPABASE_ANON_KEY.startsWith('eyJ')) {
+      headers.Authorization = `Bearer ${SUPABASE_ANON_KEY}`;
+    }
+
+    const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/get_layer_geojson`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ layer_name: layerKey }),
+      cache: 'no-cache',
+    });
+
+    if (!response.ok) return null;
+    const jsonData = await response.json();
+    if (jsonData && Array.isArray(jsonData.features) && jsonData.features.length > 0) {
+      return jsonData;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Membaca objek JSON (GeoJSON atau EsriJSON) menjadi array OpenLayers Feature
  * dengan transformasi koordinat dari EPSG:4326 ke EPSG:3857.
@@ -74,17 +115,32 @@ function parseSpatialFeatures(jsonData, layerKey) {
 }
 
 /**
- * Memuat satu file data spasial secara aman.
- * Jika file tidak ditemukan atau bukan JSON valid, layer otomatis dilewati tanpa error.
+ * Memuat satu layer data spasial secara aman.
+ * Prioritas: Supabase PostGIS RPC -> fallback otomatis ke file lokal ./data/*.json.
  */
 async function loadSingleLayer(config) {
   try {
+    // 1. Coba muat dari database Supabase PostGIS bila konfigurasi tersedia
+    const supabaseJson = await fetchFromSupabaseRpc(config.key);
+    if (supabaseJson) {
+      const features = parseSpatialFeatures(supabaseJson, config.key);
+      return {
+        config,
+        available: true,
+        features,
+        sourceOrigin: 'supabase',
+        reason: null,
+      };
+    }
+
+    // 2. Fallback ke berkas JSON lokal di public/data/
     const response = await fetch(config.url, { cache: 'no-cache' });
     if (!response.ok) {
       return {
         config,
         available: false,
         features: [],
+        sourceOrigin: 'none',
         reason: `File ${config.url.replace('./', 'public/')} tidak ditemukan (HTTP ${response.status}).`,
       };
     }
@@ -94,11 +150,11 @@ async function loadSingleLayer(config) {
     try {
       jsonData = JSON.parse(rawText);
     } catch {
-      // Menangani kasus dev server mengembalikan HTML fallback untuk file yang tidak ada
       return {
         config,
         available: false,
         features: [],
+        sourceOrigin: 'none',
         reason: `File ${config.url.replace('./', 'public/')} tidak tersedia atau bukan JSON valid.`,
       };
     }
@@ -108,6 +164,7 @@ async function loadSingleLayer(config) {
       config,
       available: true,
       features,
+      sourceOrigin: 'local',
       reason: null,
     };
   } catch (err) {
@@ -115,6 +172,7 @@ async function loadSingleLayer(config) {
       config,
       available: false,
       features: [],
+      sourceOrigin: 'none',
       reason: `Gagal memuat ${config.url}: ${err.message}`,
     };
   }

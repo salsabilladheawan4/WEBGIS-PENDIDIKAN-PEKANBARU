@@ -24,12 +24,45 @@ const DEFAULT_STATS = {
   layers: 4,
 };
 
+const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL || '')
+  .trim()
+  .replace(/\/rest\/v1\/?$/i, '')
+  .replace(/\/$/, '');
+const SUPABASE_ANON_KEY = (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
+
 /**
- * Mengambil jumlah fitur dari satu berkas JSON (EsriJSON maupun GeoJSON).
+ * Mengambil jumlah fitur dari Supabase PostGIS RPC atau fallback ke berkas JSON lokal.
  */
-async function fetchFeatureCount(url) {
+async function fetchFeatureCount(layerKey, fallbackUrl) {
+  if (SUPABASE_URL && SUPABASE_ANON_KEY) {
+    try {
+      const headers = {
+        'Content-Type': 'application/json',
+        apikey: SUPABASE_ANON_KEY,
+      };
+      if (SUPABASE_ANON_KEY.startsWith('eyJ')) {
+        headers.Authorization = `Bearer ${SUPABASE_ANON_KEY}`;
+      }
+
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/get_layer_geojson`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ layer_name: layerKey }),
+        cache: 'no-cache',
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (json && Array.isArray(json.features)) {
+          return json.features.length;
+        }
+      }
+    } catch {
+      // Lanjut fallback lokal
+    }
+  }
+
   try {
-    const response = await fetch(url, { cache: 'no-cache' });
+    const response = await fetch(fallbackUrl, { cache: 'no-cache' });
     if (!response.ok) return null;
     const raw = await response.text();
     const json = JSON.parse(raw);
@@ -74,10 +107,10 @@ async function loadHomeStats() {
   const layersEl = document.getElementById('stat-layers');
 
   const [pointsCount, routesCount, zonesCount, analysisCount] = await Promise.all([
-    fetchFeatureCount('./data/01_data_point.json'),
-    fetchFeatureCount('./data/02_data_polyline.json'),
-    fetchFeatureCount('./data/03_data_polygon.json'),
-    fetchFeatureCount('./data/04_data_hasil_analisis.json'),
+    fetchFeatureCount('points', './data/01_data_point.json'),
+    fetchFeatureCount('routes', './data/02_data_polyline.json'),
+    fetchFeatureCount('zones', './data/03_data_polygon.json'),
+    fetchFeatureCount('analysis', './data/04_data_hasil_analisis.json'),
   ]);
 
   const availableCount = [pointsCount, routesCount, zonesCount, analysisCount].filter(
