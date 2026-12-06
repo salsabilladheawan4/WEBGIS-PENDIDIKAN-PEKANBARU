@@ -125,8 +125,8 @@ function createPointImage(jenis, fillColor, radius) {
 
 /**
  * Gaya dinamis untuk layer Titik Fasilitas Pendidikan.
- * Label kode titik hanya ditampilkan saat zoom cukup dekat (resolution < 5.5)
- * agar tidak bertumpuk di area padat seperti A02 dan A05.
+ * Label kode titik hanya ditampilkan saat zoom cukup dekat (resolution < 2.6, sekitar zoom 16+)
+ * agar tidak bertumpuk di area padat seperti A02 saat tampilan awal.
  */
 export function pointStyleFunction(feature, resolution) {
   const kondJalan = feature.get('Kond_Jalan');
@@ -136,7 +136,7 @@ export function pointStyleFunction(feature, resolution) {
 
   const color = ROAD_COLORS[kondJalan] || '#64748b';
   const radius = getPointRadius(skor);
-  const showLabel = resolution !== undefined ? resolution < 5.5 : true;
+  const showLabel = resolution !== undefined ? resolution < 2.6 : true;
 
   return new Style({
     image: createPointImage(jenis, color, radius),
