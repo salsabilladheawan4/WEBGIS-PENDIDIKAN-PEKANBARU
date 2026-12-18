@@ -115,6 +115,39 @@ function parseSpatialFeatures(jsonData, layerKey) {
 }
 
 /**
+ * Melengkapi atribut "Foto" dan "Sumber" dari berkas lokal bila baris di Supabase masih kosong,
+ * agar pembaruan foto baru langsung tampil sambil menunggu sinkronisasi SQL Supabase.
+ */
+async function enrichMissingPhotosFromLocal(localUrl, features) {
+  if (!features.some((f) => !String(f.get('Foto') || '').trim())) return;
+  try {
+    const res = await fetch(localUrl, { cache: 'no-cache' });
+    if (!res.ok) return;
+    const localJson = await res.json();
+    const localMap = new Map();
+    (localJson?.features || []).forEach((item) => {
+      const attrs = item?.attributes || item?.properties || {};
+      if (attrs.Kode && String(attrs.Foto || '').trim()) {
+        localMap.set(attrs.Kode, {
+          Foto: attrs.Foto,
+          Sumber: attrs.Sumber,
+        });
+      }
+    });
+    features.forEach((f) => {
+      if (String(f.get('Foto') || '').trim()) return;
+      const patch = localMap.get(f.get('Kode'));
+      if (patch) {
+        f.set('Foto', patch.Foto);
+        if (patch.Sumber) f.set('Sumber', patch.Sumber);
+      }
+    });
+  } catch {
+    // Abaikan jika berkas lokal tidak tersedia; data Supabase tetap digunakan apa adanya
+  }
+}
+
+/**
  * Memuat satu layer data spasial secara aman.
  * Prioritas: Supabase PostGIS RPC -> fallback otomatis ke file lokal ./data/*.json.
  */
@@ -124,6 +157,9 @@ async function loadSingleLayer(config) {
     const supabaseJson = await fetchFromSupabaseRpc(config.key);
     if (supabaseJson) {
       const features = parseSpatialFeatures(supabaseJson, config.key);
+      if (config.key === 'points') {
+        await enrichMissingPhotosFromLocal(config.url, features);
+      }
       return {
         config,
         available: true,
