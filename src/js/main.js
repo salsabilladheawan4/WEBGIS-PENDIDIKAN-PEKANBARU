@@ -1,7 +1,7 @@
 /**
  * Entry point halaman peta interaktif (src/js/main.js)
  * Mengintegrasikan OpenLayers, kontrol 4 layer, filter chip, pencarian sekolah,
- * hover tooltip, popup beranimasi + foto, legenda dinamis, basemap OSM/Satelit, dan Turf.js.
+ * hover tooltip, popup beranimasi + foto, legenda dinamis, basemap OSM/Terang/Satelit, dan Turf.js.
  * Catatan: Tidak menggunakan localStorage maupun sessionStorage.
  */
 import '@fontsource/plus-jakarta-sans/400.css';
@@ -88,19 +88,18 @@ function showToast(message) {
  * Inisialisasi seluruh komponen peta setelah DOM siap.
  */
 async function initApp() {
-  // 1. Basemap OSM, Terang Minimalis (CartoDB Positron), dan Satelit (Esri World Imagery)
+  // 1. Basemap OSM, Terang Minimalis (OSM Monokrom Terang), dan Satelit (Esri World Imagery)
+  const osmSource = new OSM();
+
   const osmLayer = new TileLayer({
-    source: new OSM(),
+    source: osmSource,
     visible: true,
     zIndex: 0,
   });
 
   const lightLayer = new TileLayer({
-    source: new XYZ({
-      url: 'https://{a-d}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
-      attributions: '&copy; OpenStreetMap contributors &copy; CARTO',
-      maxZoom: 20,
-    }),
+    className: 'ol-layer-light',
+    source: osmSource,
     visible: false,
     zIndex: 0,
   });
